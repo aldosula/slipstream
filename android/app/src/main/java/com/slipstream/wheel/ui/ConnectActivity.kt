@@ -36,7 +36,7 @@ import com.slipstream.wheel.link.HostPicker
 import com.slipstream.wheel.pad.PadStyle
 import com.slipstream.wheel.pad.layout.LayoutStore
 import com.slipstream.wheel.protocol.PairUri
-import com.slipstream.wheel.protocol.PairingKey
+import com.slipstream.wheel.protocol.TypedPairing
 
 /**
  * Start screen: pairing (QR or typed code), hubs discovered by beacon, what the phone plays
@@ -433,27 +433,27 @@ class ConnectActivity : ComponentActivity() {
             .create()
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val key = PairingKey.fromInput(input.text.toString())
-                if (key == null) {
-                    error.text = getString(R.string.code_invalid)
+                // The hub may have changed its code while the dialog was open: use its latest beacon.
+                val hub = forHub?.let { tapped -> hubs.firstOrNull { it.address == tapped.address } ?: tapped }
+                val result = TypedPairing.check(input.text.toString(), settings.pairCode, hub?.fingerprintHex)
+                if (result !is TypedPairing.Accepted) {
+                    // Nothing is saved: the dialog stays open and the current pairing is kept.
+                    error.text = if (hub != null && result == TypedPairing.Mismatch) {
+                        getString(R.string.code_mismatch, hub.name)
+                    } else {
+                        getString(R.string.code_invalid)
+                    }
                     error.visibility = android.view.View.VISIBLE
                     return@setOnClickListener
                 }
-                if (settings.pairCode != key.code) {
+                if (result.replacesHub) {
                     // A different hub: the stored name and addresses belonged to the old one.
                     settings.hubName = null
                     settings.hubHosts = emptyList()
                 }
-                settings.pairCode = key.code
-                if (forHub != null) {
-                    val fp = BeaconListener.hexToBytes(forHub.fingerprintHex)
-                    if (key.matches(fp)) {
-                        chosenAddress = forHub.address
-                    } else {
-                        Toast.makeText(this, getString(R.string.code_mismatch, forHub.name), Toast.LENGTH_LONG).show()
-                    }
-                }
-                beacons.setPairing(key)
+                settings.pairCode = result.key.code
+                if (hub != null) chosenAddress = hub.address
+                beacons.setPairing(result.key)
                 dialog.dismiss()
                 renderAll()
             }
