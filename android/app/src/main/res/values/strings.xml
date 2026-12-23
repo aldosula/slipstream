@@ -44,7 +44,7 @@
     <string name="code_message">Type the 16 character code shown by Slipstream Hub. Dashes and spaces are optional.</string>
     <string name="code_hint">ABCD-EFGH-IJKL-MNOP</string>
     <string name="code_invalid">That is not a valid code. It has 16 characters from A to Z and 2 to 7.</string>
-    <string name="code_mismatch">Saved. This code does not match %1$s, so it will not connect to that hub.</string>
+    <string name="code_mismatch">This code does not match %1$s. Check the code shown on that PC and try again.</string>
     <string name="pair">Pair</string>
     <string name="cancel">Cancel</string>
     <string name="qr_prompt">Point the camera at the QR code in Slipstream Hub</string>
