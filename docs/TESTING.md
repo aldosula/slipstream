@@ -201,11 +201,10 @@ driver, no game, no phone, no real network, no adb tunnel, no long runs). In add
   25 packets in 600 ms instead of 30.
 - **Consoles.** A PS4, PS5 or Xbox console cannot be driven by design (they accept only authenticated
   controllers); nothing was tried.
-- **Known limits of the hub's tap scheduler** (from the hub review), not exercised here: a press can still
-  be lost when a replay that hides it ends during a failsafe outage or PAUSED and the press is released
-  before the link resumes; after a Wi-Fi stall a press and its release can arrive back to back and show
-  for microseconds, which a polling game can miss; the first PAD packet (or a style change under Auto)
-  plugs the pad in on the receive thread, and presses inside that plug-in time can be too short for a game.
+- **Known limits of the hub's tap scheduler** (from the hub review), not exercised here: after a Wi-Fi
+  stall a press and its release can arrive back to back and show for microseconds, which a polling game can
+  miss; the first PAD packet (or a style change under Auto) plugs the pad in on the receive thread, and
+  presses inside that plug-in time can be too short for a game.
 - **Long runs.** No controller run was longer than about 5 s.
 
 ## 0.1.0, 2026-09-24

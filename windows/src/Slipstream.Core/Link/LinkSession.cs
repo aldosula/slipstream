@@ -176,7 +176,7 @@ public sealed class LinkSession
                 for (int b = 0; b < Wire.PadButtons; b++)
                 {
                     int d = SeqMath.TapDelta(p.GetTap(b), BaselineTap(b));
-                    if (d == 0 && !Taps.IsActive(b)) continue;
+                    if (d == 0 && !Taps.NeedsPacket(b)) continue;
                     Taps.OnPacket(b, d, (heldNew & (1u << b)) != 0, (_padOut & (1u << b)) != 0, nowUs);
                 }
                 break;
@@ -306,6 +306,7 @@ public sealed class LinkSession
             _padPresses[b]++;
         }
         _padOut = next;
+        if (!neutral) Taps.HeldBitsShown();
     }
 
     private void Store(uint seq, uint timeUs, long nowUs)
