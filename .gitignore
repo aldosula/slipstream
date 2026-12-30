@@ -15,3 +15,11 @@ windows/artifacts/
 .DS_Store
 # build outputs
 dist/
+
+# Local tool and secret files: never committed
+.claude/
+CLAUDE.md
+CLAUDE.local.md
+.mcp.json
+.env
+.env.*
