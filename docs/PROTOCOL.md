@@ -307,9 +307,11 @@ L2 / R2 (LT / RT) are analog only; there is no canonical button for them.
    taps, each `tap_ms` down then `gap_ms` up; then the button follows its held bit again. While a
    schedule runs it drives the button; if one is already running, new replay taps are appended to
    it and `gap_first` is ignored. A real press whose held span begins and ends while a schedule
-runs is not lost: it is appended to the schedule as one tap. On epoch adoption, a press still
-hidden behind an old-epoch schedule is appended once as a tap. At most 15 queued taps per button. Defaults: `tap_ms` = 50,
-   `gap_ms` = 40. Without loss this schedules nothing, so presses and releases pass through with
+   runs is not lost: it is appended to the schedule as one tap. If the schedule ends during failsafe
+   or PAUSED while that press is still held, the press waits: it shows when the held bits do, or the
+   first packet that shows it ended replays it as one tap. On epoch adoption, a press still hidden
+   behind a running old-epoch schedule is appended once as a tap; one that waits is dropped. At most
+   15 queued taps per button. Defaults: `tap_ms` = 50, `gap_ms` = 40. Without loss this schedules nothing, so presses and releases pass through with
    zero added delay.
 4. **Failsafe and PAUSED** (rule 6 for PAD): sticks centre, triggers 0, held buttons released,
    touch fingers inactive, motion zero; running schedules finish.

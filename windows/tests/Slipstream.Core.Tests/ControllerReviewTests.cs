@@ -102,6 +102,107 @@ public class ControllerReviewTests
         Assert.False(s.IsActive(5));
     }
 
+    /// <summary>
+    /// A replay of 4 taps (360 ms) with a real press hidden behind it, then silence. The failsafe trips at
+    /// 200 ms, so the replay ends inside the outage.
+    /// </summary>
+    private static (ControllerModeTests.PadRig Rig, FakePadPhone Phone) HidePressThenLoseTheLink()
+    {
+        var rig = new ControllerModeTests.PadRig();
+        var phone = new FakePadPhone(TestKeys.Main, epoch: 0xA);
+        rig.Send(phone.Next(rig.Clock.NowUs));
+        rig.AdvanceMs(10);
+        phone.Tap(Cross, 4);
+        rig.Send(phone.Next(rig.Clock.NowUs));
+        rig.AdvanceMs(10);
+        phone.Press(Cross);
+        rig.Send(phone.Next(rig.Clock.NowUs));
+        rig.AdvanceMs(600);
+        Assert.Equal(LinkState.Failsafe, rig.Snap.State);
+        Assert.Equal(4, rig.Pad.RisingEdges(Cross)); // the replay is over, the press not shown yet
+        Assert.False(rig.Pad.Last!.Value.Source.IsDown(PadButton.South));
+        return (rig, phone);
+    }
+
+    [Fact]
+    public void Press_hidden_by_a_replay_that_ends_in_an_outage_is_replayed_when_the_link_returns_released()
+    {
+        (ControllerModeTests.PadRig rig, FakePadPhone phone) = HidePressThenLoseTheLink();
+        phone.Release(Cross);
+        rig.Stream(phone, 500);
+        Assert.Equal(5, rig.Pad.RisingEdges(Cross));
+        Assert.Equal(5, rig.Snap.TapsReplayed[Cross]);
+        Assert.False(rig.Pad.Last!.Value.Source.IsDown(PadButton.South));
+    }
+
+    [Fact]
+    public void Press_hidden_by_a_replay_that_ends_in_an_outage_shows_once_when_still_held()
+    {
+        (ControllerModeTests.PadRig rig, FakePadPhone phone) = HidePressThenLoseTheLink();
+        rig.Stream(phone, 300);
+        Assert.True(rig.Pad.Last!.Value.Source.IsDown(PadButton.South));
+        phone.Release(Cross);
+        rig.Stream(phone, 300);
+        Assert.Equal(5, rig.Pad.RisingEdges(Cross));
+        Assert.Equal(4, rig.Snap.TapsReplayed[Cross]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Press_hidden_in_an_outage_and_a_newer_press_both_show(bool newerStillHeld)
+    {
+        (ControllerModeTests.PadRig rig, FakePadPhone phone) = HidePressThenLoseTheLink();
+        phone.Release(Cross); // both changes happen while no packet gets through
+        phone.Press(Cross);
+        if (!newerStillHeld) phone.Release(Cross);
+        rig.Stream(phone, 500);
+        Assert.Equal(6, rig.Pad.RisingEdges(Cross));
+        Assert.Equal(newerStillHeld, rig.Pad.Last!.Value.Source.IsDown(PadButton.South));
+    }
+
+    [Fact]
+    public void Press_hidden_in_an_outage_is_dropped_when_the_phone_comes_back_with_a_new_epoch()
+    {
+        (ControllerModeTests.PadRig rig, _) = HidePressThenLoseTheLink();
+        var b = new FakePadPhone(TestKeys.Main, epoch: 0xB);
+        Assert.Equal(ReceiveOutcome.AcceptedNewEpoch, rig.Send(b.Next(rig.Clock.NowUs)));
+        rig.Stream(b, 500);
+        Assert.Equal(4, rig.Pad.RisingEdges(Cross)); // no schedule runs any more, so the baseline rule applies
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Press_hidden_by_a_replay_that_ends_while_paused_shows_exactly_once(bool releasedWhilePaused)
+    {
+        var rig = new ControllerModeTests.PadRig();
+        var phone = new FakePadPhone(TestKeys.Main, epoch: 0xA);
+        rig.Send(phone.Next(rig.Clock.NowUs));
+        rig.AdvanceMs(10);
+        phone.Tap(Cross, 2);
+        rig.Send(phone.Next(rig.Clock.NowUs));
+        rig.AdvanceMs(10);
+        phone.Press(Cross);
+        rig.Send(phone.Next(rig.Clock.NowUs));
+        phone.State.Flags |= Wire.FlagPaused;
+        rig.Stream(phone, 400); // the replay ends here, with the press still held on the phone
+        Assert.Equal(2, rig.Pad.RisingEdges(Cross));
+
+        if (releasedWhilePaused)
+        {
+            phone.Release(Cross);
+            rig.Stream(phone, 200);
+        }
+        phone.State.Flags &= unchecked((byte)~Wire.FlagPaused);
+        rig.Stream(phone, 200);
+        Assert.Equal(!releasedWhilePaused, rig.Pad.Last!.Value.Source.IsDown(PadButton.South));
+        phone.Release(Cross);
+        rig.Stream(phone, 200);
+        Assert.Equal(3, rig.Pad.RisingEdges(Cross));
+        Assert.False(rig.Pad.Last!.Value.Source.IsDown(PadButton.South));
+    }
+
     /// <summary>An Xbox 360 device that can be both the wheel output and the pad (like ViGEmX360Output).</summary>
     private sealed class DualX360 : IOutputDevice, IPadOutputDevice
     {

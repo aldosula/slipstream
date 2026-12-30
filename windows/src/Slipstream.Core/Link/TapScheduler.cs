@@ -15,6 +15,8 @@ namespace Slipstream.Core.Link;
 /// bit stands for is hidden (the schedule drives the button). If that held bit clears before the schedule
 /// ends, or a newer press proves it ended, the hidden press is appended as one more tap instead of
 /// vanishing. If it is still held when the schedule ends, the button follows the held bit and shows it.
+/// If the schedule ends while the held bits are released (failsafe or PAUSED), the press stays hidden until
+/// the output shows it (<see cref="HeldBitsShown"/>) or a packet proves it ended, which replays it as a tap.
 /// On epoch adoption (<see cref="Rebaseline"/>) the same holds for a press the new epoch's first packet
 /// carries on a button whose schedule is still running.
 /// </para>
@@ -31,7 +33,7 @@ public sealed class TapScheduler
     private readonly long[] _phaseEndUs = new long[Wire.PadButtons];
     private readonly int[] _pending = new int[Wire.PadButtons];
     private readonly long[] _replayed = new long[Wire.PadButtons];
-    /// <summary>Bit b: a held press on button b that the running schedule hides from the output.</summary>
+    /// <summary>Bit b: a held press on button b that the output has not shown: a schedule hides it, or hid it until the held bits were released.</summary>
     private uint _hidden;
 
     public TapScheduler(long tapUs, long gapUs)
@@ -64,13 +66,22 @@ public sealed class TapScheduler
 
     public bool IsActive(int button) => (ActiveMask & (1u << button)) != 0;
 
+    /// <summary>True when an accepted packet concerns this button even with d = 0: a schedule runs, or a press is hidden.</summary>
+    public bool NeedsPacket(int button) => ((ActiveMask | _hidden) & (1u << button)) != 0;
+
+    /// <summary>
+    /// The output now follows the held bits (no failsafe, not PAUSED), so a hidden press on a button that no
+    /// schedule drives is on show and must not be replayed.
+    /// </summary>
+    public void HeldBitsShown() => _hidden &= ActiveMask;
+
     /// <summary>The output bits: a running schedule overrides the held bit.</summary>
     public uint Compose(uint held) => (held & ~ActiveMask) | DownMask;
 
     /// <summary>
     /// Rule 3 for one button of one accepted PAD packet. <paramref name="d"/> is the tap delta,
     /// <paramref name="held"/> the packet's held bit, <paramref name="outputDown"/> the virtual button before
-    /// this packet. Call for every button whose d is not 0 and for every button with a running schedule.
+    /// this packet. Call for every button whose d is not 0 and for every button with <see cref="NeedsPacket"/>.
     /// </summary>
     public void OnPacket(int button, int d, bool held, bool outputDown, long nowUs)
     {
@@ -94,6 +105,8 @@ public sealed class TapScheduler
         }
 
         (bool gapFirst, int replay) = Plan(outputDown, held, d);
+        // A press still hidden after its schedule ended (failsafe or PAUSED) is over: replay it too.
+        if ((_hidden & bit) != 0 && (d > 0 || !held)) replay++;
         if (!gapFirst && replay == 0) return; // pass-through: nothing scheduled
         _pending[button] = Math.Min(replay, MaxQueued);
         ActiveMask |= bit;
@@ -135,10 +148,9 @@ public sealed class TapScheduler
             }
             else
             {
-                // Done: the button follows its held bit again (which shows a still-hidden press).
+                // Done: the button follows its held bit again. A hidden press stays marked until HeldBitsShown.
                 _phase[b] = Idle;
                 ActiveMask &= ~bit;
-                _hidden &= ~bit;
             }
         }
         return ActiveMask != activeBefore || DownMask != downBefore;
@@ -150,7 +162,8 @@ public sealed class TapScheduler
     /// brought in line with it here. A press of the old epoch that its schedule was hiding ended with that
     /// epoch: it is appended as one tap, as when its held bit clears. A press the adopted packet holds on a
     /// button that a schedule drives becomes the hidden press, so it is shown once the schedule ends, or
-    /// appended if it is released first, instead of vanishing.
+    /// appended if it is released first, instead of vanishing. A press left hidden by a schedule that already
+    /// ended is dropped: nothing of the old epoch runs any more, and adoption emits no presses.
     /// </summary>
     public void Rebaseline(uint held)
     {
